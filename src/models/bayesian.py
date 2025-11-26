@@ -34,107 +34,79 @@ except ImportError:
             return self.model(x)
 
 class BayesianModule(AbstractClassifier):
-    def __init__(self, cfg):
-        super().__init__()
+    def __init__(self, cfg, num_classes=None):
+        # **STEP 1: Override num_classes in config BEFORE anything else**
+        if num_classes is not None:
+            cfg.data.num_classes = num_classes
         
-        # **CRITICAL FIX: Save hyperparameters for PyTorch Lightning**
+        # **STEP 2: Get final num_classes from config**
+        final_num_classes = int(cfg.data.num_classes)
+        
+        # **STEP 3: Call parent __init__ with num_classes as keyword argument**
+        super().__init__(num_classes=final_num_classes)
+        
+        # **STEP 4: Save hyperparameters AFTER super().__init__()**
         self.save_hyperparameters(cfg)
         
+        # **STEP 5: Now build the model**
         config = cfg
         
-        # **FIX: Convert OmegaConf types to native Python types**
-        # Get data shape and convert to int
+        # Convert OmegaConf types to native Python types
         data_shape = config.data.shape
         if isinstance(data_shape, (list, tuple)) or OmegaConf.is_list(data_shape):
-            # If shape is a list/tuple, take first element
             input_dim = int(OmegaConf.to_container(data_shape)[0])
         else:
-            # If shape is a single value
             input_dim = int(data_shape)
         
-        num_classes = int(config.data.num_classes)
         dropout_p = float(getattr(config.model, "dropout", 0.5))
         
-        # Instantiate model with correct signature
+        # Instantiate model with correct num_classes
         if USE_MLP:
-            # MLP signature: dim_in, dim_out, hidden_dims, non_lin, dropout_p
             self.model = FCNet(
                 dim_in=input_dim,
-                dim_out=num_classes,
-                hidden_dims=(512, 256, 128),  # tuple of ints
+                dim_out=final_num_classes,
+                hidden_dims=(512, 256, 128),
                 non_lin=nn.ReLU,
                 dropout_p=dropout_p
             )
         else:
-            # Fallback FCNet
-            self.model = FCNet(config, num_classes, config.data.shape)
+            self.model = FCNet(config, final_num_classes, config.data.shape)
         
         self.k = int(getattr(config.model, "k", 20))
         self.dropout = dropout_p
-        
-        # **CHANGED: Temperature only for inference, not training**
         self.temperature = float(getattr(config.model, "temperature", 1.0))
-        
-        # Store config for later use
         self.cfg = cfg
     
     def forward(self, x, agg=True, k=1):
-        """
-        Forward with MC dropout.
-        Temperature scaling ONLY applied during eval mode (not training).
-        Forces dropout layers to train mode even during eval.
-        """
-        # **CRITICAL FIX**: Force all dropout layers to train mode
+        """Forward with MC dropout."""
         def enable_dropout(m):
             if isinstance(m, torch.nn.Dropout):
                 m.train()
         
         self.apply(enable_dropout)
         
-        # Get number of MC samples (use instance k if not provided)
         if k is None:
             k = self.k
         
-        # **CHANGED: Only apply temperature during eval (not training)**
         use_temperature = not self.training and self.temperature != 1.0
         
         if k == 1:
             logits = self.model(x)
             if use_temperature:
                 logits = logits / self.temperature
-            
-            if agg:
-                return logits
-            else:
-                return logits.unsqueeze(1)  # [B,1,C]
+            return logits if agg else logits.unsqueeze(1)
         else:
-            # MC sampling
-            logits_list = []
-            for _ in range(k):
-                logits = self.model(x)
-                if use_temperature:
-                    logits = logits / self.temperature
-                logits_list.append(logits)
+            logits_list = [self.model(x) for _ in range(k)]
+            if use_temperature:
+                logits_list = [l / self.temperature for l in logits_list]
             
-            stacked = torch.stack(logits_list, dim=1)  # [B,k,C]
-            
-            if agg:
-                return stacked.mean(dim=1)  # [B,C]
-            else:
-                return stacked  # [B,k,C]
+            stacked = torch.stack(logits_list, dim=1)
+            return stacked.mean(dim=1) if agg else stacked
     
     def get_features(self, x):
-        """
-        Extract penultimate layer features for diversity computation.
-        Returns features before the final classification layer.
-        """
-        # If model has explicit feature extractor
+        """Extract penultimate layer features."""
         if hasattr(self.model, 'get_features'):
             return self.model.get_features(x)
-        
-        # If model is sequential, exclude last layer
         if hasattr(self.model, 'model') and isinstance(self.model.model, torch.nn.Sequential):
             return self.model.model[:-1](x)
-        
-        # Fallback: return full forward pass
         return self(x, agg=True, k=1)

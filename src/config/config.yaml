@@ -1,31 +1,26 @@
 defaults:
   - trainer: base
-  - query: bald_rank        # default multi-task acquisition (rank aggregation)
-  # other options: bald_pareto, random, batchbald, etc.
-  - _self_
-  - data: tox21
+  - query: bald_rank        # ← ЗМІНЮЙТЕ ЦЕ: bald_rank | bald_pareto | random
+  - data: tox21_filtered    # ← ВИКОРИСТОВУЄМО ВІДФІЛЬТРОВАНІ 5 ЗАВДАНЬ
   - optim: adam
   - scheduler: reduce_on_plateau
-  - model: tox21
-  # - hydra/job_logging: colorlog
-  # - hydra/hydra_logging: colorlog
-  - active: standard
+  - model: bayes
+  - active: tox21_optimized # ← 500 + 300 per iteration
+  - _self_
 
-seed: 34567
-
-# Optional debug flag to dump per-sample per-task MI during acquisition.
-# Enable via Hydra override: +debug_dump_mi=true
-debug_dump_mi: false
+# Global settings
+seed: 42
+debug_dump_mi: true  # ← Завжди увімкнено для аналізу MI
 
 trainer:
-  seed: 34567  # Add explicit seed to trainer section
+  seed: 42
   batch_size: 128
   shuffle: true
   num_workers: 20
-  persistent_workers: True
+  persistent_workers: true
   max_epochs: 50
   min_epochs: 10
-  experiment_name: test
+  experiment_name: rank_filtered_v1  # ← ЗМІНЮЙТЕ ЦЕ для кожного експерименту і виправ!
   data_root: C:/FILES/jku/Semester 6/Practical work/realistic-al-open-source/data
   experiments_root: C:/FILES/jku/Semester 6/Practical work/realistic-al-open-source/experiments
   early_stop: true
@@ -36,4 +31,4 @@ trainer:
 
 hydra:
   run:
-    dir: ${trainer.experiments_root}/${trainer.experiment_name}/${trainer.experiment_id}
+    dir: ${trainer.experiments_root}/${trainer.experiment_name}

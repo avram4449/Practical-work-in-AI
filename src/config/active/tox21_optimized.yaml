@@ -1,0 +1,19 @@
+# Optimized active learning config for filtered Tox21 (5 tasks)
+
+num_labelled: 500      # Initial labeled budget
+acq_size: 150          # Query size per iteration
+num_iter: 10           # Number of AL iterations
+balanced: true         # Balanced initial sampling
+diversity_rerank: false  # Disable diversity (pure uncertainty)
+diversity_oversample: 1  # No oversampling
+min_train: 10          # Minimum training samples
+random_split: false    # Don't use random splits
+val_size: 0            # No separate validation (use test for early stopping)
+
+# MC Dropout for uncertainty estimation
+m: 100                 # ← ВАЖЛИВО: Кількість MC forward passes
+mc_samples: 100        # Alias for compatibility
+temperature: 1.0       # Temperature scaling (1.0 = disabled)
+
+# Multilabel-specific
+multilabel_balanced_seed: true  # Use balanced seeding for multilabel

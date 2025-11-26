@@ -223,48 +223,46 @@ class BaseDataModule(pl.LightningDataModule):
                 persistent_workers=self.persistent_workers,
             )
 
-    def pool_dataloader(self, batch_size=64, m: Optional[int] = None):
-        """Returns the dataloader for the pool with test time transformations and optional the
-        given size of the dataset. For labeling the pool - get indices with get_pool_indices
-        """
-        if not self.active:
-            raise TypeError(
-                "Training Set does not have the attribute pool. \n Try to use the ActiveDataset (by enabling active)"
-            )
+    def pool_dataloader(self, batch_size=None, shuffle=False, m=None):
+        """DataLoader for unlabeled pool."""
+        if batch_size is None:
+            batch_size = self.batch_size
+        
         pool = self.train_set.pool
-        self.indices = np.arange(len(pool), dtype=np.int)
-
-        if m:
-            if m > 0:
-                m = min(len(pool), m)
-                self.indices = np.random.choice(
-                    np.arange(len(pool), dtype=np.int), size=m, replace=False
-                )
-                return DataLoader(
-                    Subset(pool, indices=self.indices),
-                    batch_size=batch_size,
-                    shuffle=False,
-                    num_workers=self.num_workers,
-                    drop_last=self.drop_last,
-                )
-
+        
+        # ✅ ДОДАЙТЕ DEBUG LOGGING
+        from loguru import logger
+        logger.info(f"🔍 Creating pool_dataloader:")
+        logger.info(f"  - Total train dataset: {len(self.train_set._dataset)}")
+        logger.info(f"  - Labeled samples: {self.train_set.n_labelled}")
+        logger.info(f"  - Pool size: {len(pool)}")
+        logger.info(f"  - Batch size: {batch_size}")
+        
         return DataLoader(
             pool,
             batch_size=batch_size,
-            shuffle=False,
+            shuffle=shuffle,
             num_workers=self.num_workers,
-            drop_last=self.drop_last,
+            persistent_workers=self.persistent_workers,
+            pin_memory=self.pin_memory,
+            timeout=self.timeout,
+            drop_last=False,
         )
 
-    def get_pool_indices(self, inds: np.ndarray):
-        """Returns the indices of the underlying pool given the indices from the pool loader"""
-        if not self.active:
-            raise TypeError(
-                "Training Set does not have the attribute pool. \n Try to use the ActiveDataset (by enabling active)"
-            )
-        if self.indices is None:
-            raise ValueError("Currently Indices have not been set.")
-        return self.indices[inds]
+    def get_pool_indices(self, pool_indices: np.ndarray) -> np.ndarray:
+        """Map pool indices to dataset indices."""
+        from .active import ActiveLearningDataset
+    
+        if isinstance(self.train_set, ActiveLearningDataset):
+            return self.train_set.get_pool_indices(pool_indices)
+    
+        if hasattr(self.train_set, 'indices') and self.train_set.indices is not None:
+            return self.train_set.indices[pool_indices]
+    
+        raise ValueError(
+        "Cannot map pool indices: train_set has no index mapping. "
+        "Expected ActiveLearningDataset or BaseALDataset with indices."
+        )
 
     def labeled_dataloader(self, batch_size=64):
         """Returns the dataloader for the labeled set with test time transformations"""

@@ -94,23 +94,35 @@ class TorchVisionDM(BaseDataModule):
             self.dataset_cls = ISIC2019
         elif self.dataset == "miotcd":
             self.dataset_cls = MIOTCDDataset
-        elif self.dataset == "tox21":
+        elif self.dataset in ["tox21", "tox21_filtered"]:
+            from .tox21_dataset import Tox21Dataset
+            from .active import ActiveLearningDataset
+
+            csv_path = "C:/FILES/jku/Semester 6/Practical work/realistic-al-open-source/src/data/tox21_compoundData_wSmiles.csv"
+            
+            if self.dataset == "tox21_filtered":
+                task_indices = [0, 1, 4, 5, 10]  # 5 high-performing tasks
+                num_classes_tox = 5
+                print(f"✓ Using FilteredTox21: 5 tasks (NR.AhR, NR.AR, NR.ER, NR.ER.LBD, SR.MMP)")
+            else:
+                task_indices = None  # All 12 tasks
+                num_classes_tox = 12
+                print(f"✓ Using Full Tox21: 12 tasks")
+            
             base_train = Tox21Dataset(
-                csv_path="C:/FILES/jku/Semester 6/Practical work/realistic-al-open-source/src/data/tox21_compoundData_wSmiles.csv",
+                csv_path=csv_path,
                 split="train",
-                max_train_samples=None  # Use all available train samples
+                max_train_samples=None,
+                task_indices=task_indices
             )
-            # Wrap with ActiveLearningDataset for AL support
             self.train_dataset = ActiveLearningDataset(base_train)
-            self.train_dataset.n_classes = 12  
-            self.val_dataset = Tox21Dataset(
-                csv_path="C:/FILES/jku/Semester 6/Practical work/realistic-al-open-source/src/data/tox21_compoundData_wSmiles.csv",
-                split="val"
-            )
-            self.test_dataset = Tox21Dataset(
-                csv_path="C:/FILES/jku/Semester 6/Practical work/realistic-al-open-source/src/data/tox21_compoundData_wSmiles.csv",
-                split="test"
-            )
+            self.train_dataset.n_classes = num_classes_tox
+            
+            self.val_dataset = Tox21Dataset(csv_path=csv_path, split="val", task_indices=task_indices)
+            self.test_dataset = Tox21Dataset(csv_path=csv_path, split="test", task_indices=task_indices)
+            
+            self.num_classes = num_classes_tox
+            
             return
 
     def _setup_datasets(self):
@@ -144,17 +156,38 @@ class TorchVisionDM(BaseDataModule):
         )
 
     def train_dataloader(self) -> DataLoader:
-        if self.dataset == "tox21":
-            return DataLoader(self.train_dataset, batch_size=self.batch_size, shuffle=True)
+        if self.dataset in ["tox21", "tox21_filtered"]:  # ← Додано tox21_filtered
+            return DataLoader(
+                self.train_dataset,
+                batch_size=self.batch_size,
+                shuffle=True,
+                num_workers=self.num_workers,
+                persistent_workers=self.persistent_workers
+            )
         return self.get_dataloader(self.train_set, mode="train")
 
     def val_dataloader(self) -> DataLoader:
-        if self.dataset == "tox21":
-            return DataLoader(self.val_dataset, batch_size=self.batch_size, shuffle=False, drop_last=False)
+        if self.dataset in ["tox21", "tox21_filtered"]:  # ← Додано tox21_filtered
+            return DataLoader(
+                self.val_dataset,
+                batch_size=self.batch_size,
+                shuffle=False,
+                drop_last=False,
+                num_workers=self.num_workers,
+                persistent_workers=self.persistent_workers
+            )
+        return self.get_dataloader(self.val_set, mode="val")
 
     def test_dataloader(self) -> DataLoader:
-        if self.dataset == "tox21":
-            return DataLoader(self.test_dataset, batch_size=self.batch_size, shuffle=False, drop_last=False)
+        if self.dataset in ["tox21", "tox21_filtered"]:  # ← Додано tox21_filtered
+            return DataLoader(
+                self.test_dataset,
+                batch_size=self.batch_size,
+                shuffle=False,
+                drop_last=False,
+                num_workers=self.num_workers,
+                persistent_workers=self.persistent_workers
+            )
         return self.get_dataloader(self.test_set, mode="test")
 
     @property

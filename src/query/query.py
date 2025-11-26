@@ -59,10 +59,10 @@ class QuerySampler:
         """Query samples with the selected Query Sampler for the Active Datamodule
 
         Args:
-            datamodule (BaseDataModule): contains labeled and unlabeled data.
+        datamodule (BaseDataModule): contains labeled and unlabeled data.
 
         Returns:
-            Tuple[np.ndarray, np.ndarray]: Queries [pool_indices, rankvalue]
+        Tuple[np.ndarray, np.ndarray]: Queries [pool_indices, rankvalue]
         """
         if self.acq_method == "random" and fastrandom:
             acq_inds = np.random.choice(
@@ -81,27 +81,46 @@ class QuerySampler:
                 batch_size=datamodule.batch_size
             )
 
-            acq_inds, acq_vals = self.ranking_step(pool_loader, labeled_loader)
-            acq_inds = datamodule.get_pool_indices(acq_inds)
+
+            acq_pool_inds, acq_vals = self.ranking_step(pool_loader, labeled_loader)
+            
+  
+            acq_inds = datamodule.get_pool_indices(acq_pool_inds)
+        
+
         return acq_inds, acq_vals
 
     def active_callback(
         self, datamodule: BaseDataModule, vis: bool = False
     ) -> ActiveStore:
-        """Queries samples on the pool of the datamodule with selected method, evaluates the current model.
-        Requests are the indices to be labelled relative to the pool. (This changes if pool changes)
-
-        Args:
-            datamodule (BaseDataModule): Datamodule carrying both labeled and unlabeled data.
-
+        """Queries samples and evaluates model.
+        
         Returns:
-            ActiveStore: Carries output values.
+            ActiveStore with dataset indices (for labeling)
         """
-        acq_inds, acq_vals = self.query_samples(datamodule)
-
+        # Step 1: Get dataset indices and scores
+        acq_dataset_inds, acq_vals = self.query_samples(datamodule)
+        
+        # Step 2: Convert dataset indices → pool indices for data extraction
+        unlabeled_mask = datamodule.train_set.labelled == 0
+        unlabeled_dataset_indices = np.where(unlabeled_mask)[0]
+        
+        # ✅ ВИПРАВЛЕННЯ: Створити словник для точного маппінгу
+        dataset_to_pool_map = {
+            dataset_idx: pool_idx 
+            for pool_idx, dataset_idx in enumerate(unlabeled_dataset_indices)
+        }
+        
+        # Map dataset indices to pool indices
+        acq_pool_indices = np.array([dataset_to_pool_map[idx] for idx in acq_dataset_inds])
+        
+        # Step 3: Extract data using pool-relative indices
         acq_data, acq_labels = obtain_data_from_pool(
-            datamodule.train_set.pool, acq_inds
+            datamodule.train_set.pool, 
+            acq_pool_indices
         )
+        
+        # Step 4: Evaluate model
         n_labelled = datamodule.train_set.n_labelled
         accuracy_val = evaluate_accuracy(
             self.model, datamodule.val_dataloader(), device=self.device
@@ -120,13 +139,12 @@ class QuerySampler:
                     datamodule.num_classes,
                     count=self.count,
                 )
-            except:
-                print(
-                    "No Visualization with vis_callback function possible! \n Trying to Continue"
-                )
+            except Exception as e:
+                print(f"Visualization failed: {e}")
 
+        # Step 5: Return dataset indices for labeling
         return ActiveStore(
-            requests=acq_inds,
+            requests=acq_dataset_inds,
             n_labelled=n_labelled,
             accuracy_val=accuracy_val,
             accuracy_test=accuracy_test,
@@ -141,9 +159,16 @@ class QuerySampler:
     ) -> Tuple[np.ndarray, np.ndarray]:
         acq_size = self.acq_size
         pool_len = len(pool_loader.dataset)
+        
+        # ✅ ВИДАЛЕНО ОБМЕЖЕННЯ - це тільки для логування
         print(f"DEBUG: Pool size for acquisition: {pool_len}")
+        
         if pool_len == 0:
             raise ValueError("No unlabelled samples left in the pool for acquisition.")
+        
+        # ⚠️ ПРОБЛЕМА БУЛА ТУТ - pool_loader вже обмежений!
+        # Потрібно перевірити datamodule.pool_dataloader()
+        
         if self.acq_method.split("_")[0] in query_uncertainty.NAMES:
             prev_mode = self.model.training
             self.model.train()  
@@ -162,6 +187,7 @@ class QuerySampler:
                     acq_size=acq_size,
                     device=self.device,
                 )
+            
             if isinstance(acq_scores, np.ndarray) and np.allclose(acq_scores.var(), 0):
                 print("WARNING: Acquisition scores variance is ~0 (uncertainty collapse).")
             if self.acq_method.startswith("bald") and getattr(self.cfg.active, "diversity_rerank", False):
@@ -201,12 +227,12 @@ class QuerySampler:
                         sel.append(next_idx)
                 acq_ind = top_inds[sel]
                 acq_scores = acq_scores[sel]
-            self.model.train(prev_mode)  # Restore previous mode
+            self.model.train(prev_mode)
+
         elif self.acq_method.split("_")[0] in query_diversity.NAMES:
             acq_ind, acq_scores = query_diversity.query_sampler(
                 self.cfg, self.model, labeled_loader, pool_loader, acq_size=acq_size
             )
-
         else:
             raise NotImplementedError()
 

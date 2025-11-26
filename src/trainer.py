@@ -31,7 +31,6 @@ class ActiveTrainingLoop(object):
         datamodule: TorchVisionDM,
         count: Union[None, int] = None,
         active: bool = True,
-        base_dir: str = os.getcwd(), 
         loggers: str = True,
     ):
         self.cfg = cfg
@@ -39,7 +38,6 @@ class ActiveTrainingLoop(object):
         self.count = count
         self.active = active
         self.device = "cuda:0"
-        self.base_dir = Path(base_dir)  
         self._save_dict = dict()
         self._init_model()
         self.ckpt_callback = self._init_ckpt_callback()
@@ -105,10 +103,7 @@ class ActiveTrainingLoop(object):
 
     @property
     def log_dir(self) -> Path:
-        log_dir = Path(self.base_dir)
-        if self.count is not None:
-            log_dir = log_dir / self.version
-        return log_dir
+        return Path(os.getcwd())
 
     @property
     def version(self) -> str:
@@ -150,7 +145,20 @@ class ActiveTrainingLoop(object):
         return [tb_logger, csv_logger]
 
     def _init_model(self):
-        self.model = BayesianModule(self.cfg)
+        """Initialize BayesianModule with correct num_classes."""
+        from models.bayesian import BayesianModule
+        
+        # **FIX: Pass datamodule.num_classes to model**
+        num_classes = self.datamodule.num_classes
+        
+        logger.info(f"🔍 Initializing model with {num_classes} classes")
+        
+        self.model = BayesianModule(
+            cfg=self.cfg,
+            num_classes=num_classes  # ← Передаємо правильну кількість класів!
+        )
+        
+        logger.info(f"✅ Model initialized with {self.model.num_classes} classes")
 
     def _init_trainer(self):
         self.trainer = pl.Trainer(
@@ -210,8 +218,6 @@ class ActiveTrainingLoop(object):
         meta_data = self.obtain_meta_data(
             os.path.dirname(os.path.abspath(__file__)), repo_name="realistic-al"
         )
-        if os.path.exists(self.log_dir) is False:
-            os.makedirs(self.log_dir)
         save_meta = self.log_dir / "meta.json"
         save_json(meta_data, save_meta)
 

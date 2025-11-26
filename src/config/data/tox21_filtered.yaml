@@ -1,0 +1,17 @@
+name: tox21_filtered
+root: data/tox21
+csv_path: C:/FILES/jku/Semester 6/Practical work/realistic-al-open-source/src/data/tox21_compoundData_wSmiles.csv  
+shape:
+  - 2048
+num_classes: 5
+mean: 0.0
+std: 1.0
+transform_train: null
+transform_test: null
+batch_size: 128
+num_workers: 20
+persistent_workers: true
+multilabel: true
+
+task_indices: [0, 1, 4, 5, 10]
+task_names: ["NR.AhR", "NR.AR", "NR.ER", "NR.ER.LBD", "SR.MMP"]

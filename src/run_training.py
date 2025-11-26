@@ -1,4 +1,15 @@
+import warnings
 import os
+
+os.environ['PYTHONWARNINGS'] = 'ignore::FutureWarning'
+warnings.filterwarnings("ignore", category=FutureWarning)
+warnings.filterwarnings("ignore", category=UserWarning, module="pl_bolts")
+
+try:
+    from pl_bolts.utils.warnings import UnderReviewWarning
+    warnings.filterwarnings("ignore", category=UnderReviewWarning)
+except ImportError:
+    pass
 
 import hydra
 from loguru import logger
@@ -21,51 +32,33 @@ def main(cfg: DictConfig):
     train(cfg)
 
 
-def get_torchvision_dm(cfg: DictConfig, active_dataset: bool = True) -> TorchVisionDM:
-    """Initialize TorchVisionDM from config.
-
-    Args:
-        config (DictConfig): Config obtained
-        active_dataset (bool, optional): . Defaults to True.
-
-    Returns:
-        TorchVisionDM: DataModule used for training.
-    """
-    balanced_sampling = False
-    if "balanced_sampling" in cfg.data:
-        balanced_sampling = cfg.data.balanced_sampling
-
-    imbalance = None
-    if "imbalance" in cfg.data:
-        imbalance = cfg.data.imbalance
-    val_size = None
-    if "val_size" in cfg.data:
-        val_size = cfg.data.val_size
-
-    datamodule = TorchVisionDM(
+def get_torchvision_dm(cfg, no_val: bool = False):
+    """Get datamodule based on dataset name."""
+    # **SIMPLIFIED: Let TorchVisionDM handle Tox21 internally**
+    return TorchVisionDM(
         data_root=cfg.trainer.data_root,
-        batch_size=cfg.trainer.batch_size,
-        dataset=cfg.data.name,
+        val_split=cfg.active.get('val_size', 0),
+        batch_size=cfg.data.batch_size,
+        dataset=cfg.data.name,  # ← "tox21_filtered" or "tox21"
+        drop_last=False,
+        num_workers=cfg.data.num_workers,
+        pin_memory=True,
+        shuffle=cfg.trainer.shuffle,
         min_train=cfg.active.min_train,
+        active=True,
         random_split=cfg.active.random_split,
         num_classes=cfg.data.num_classes,
-        mean=cfg.data.mean,
-        std=cfg.data.std,
         transform_train=cfg.data.transform_train,
         transform_test=cfg.data.transform_test,
         shape=cfg.data.shape,
-        num_workers=cfg.trainer.num_workers,
+        mean=cfg.data.mean,
+        std=cfg.data.std,
         seed=cfg.trainer.seed,
-        active=active_dataset,
-        persistent_workers=cfg.trainer.persistent_workers,
-        imbalance=imbalance,
+        persistent_workers=cfg.data.persistent_workers,
         timeout=cfg.trainer.timeout,
-        val_size=val_size,
-        balanced_sampling=balanced_sampling,
+        val_size=0,
+        balanced_sampling=False,
     )
-
-    return datamodule
-
 
 def label_active_dm(
     cfg: DictConfig,
@@ -75,24 +68,24 @@ def label_active_dm(
     balanced_per_cls: int = 5,
 ):
     """Label the Dataset according to rules."""
-    cfg.data.num_classes = cfg.data.num_classes
-
-    if cfg.data.name == "tox21":
-        if datamodule.train_set.n_labelled > 0:
+    
+    # **FIX: Handle Tox21 (both filtered and full)**
+    if "tox21" in cfg.data.name:
+        if datamodule.train_dataset.n_labelled > 0:
             return
 
         use_ml_balance = getattr(cfg.active, "multilabel_balanced_seed", True) and balanced
         if use_ml_balance:
             _label_multilabel_balanced(
-                datamodule.train_set,
+                datamodule.train_dataset,
                 num_classes=cfg.data.num_classes,
                 budget=num_labelled,
                 rng_seed=cfg.trainer.seed,
             )
         else:
-            datamodule.train_set.label_randomly(num_labelled)
+            datamodule.train_dataset.label_randomly(num_labelled)
 
-        assert datamodule.train_set.n_labelled > 0, "No initial labels assigned for Tox21."
+        assert datamodule.train_dataset.n_labelled > 0, "No initial labels assigned for Tox21."
         return
 
     if cfg.data.name in ["isic2019", "miotcd", "isic2016"] and balanced:
@@ -138,7 +131,7 @@ def train(cfg: DictConfig):
         label_active_dm(cfg, cfg.active.num_labelled, cfg.active.balanced, datamodule)
 
     training_loop = ActiveTrainingLoop(
-        cfg, datamodule, active=False, base_dir=os.getcwd()
+        cfg, datamodule, active=False
     )
     training_loop.main()
 

@@ -23,8 +23,9 @@ class AbstractClassifier(pl.LightningModule):
         self.acc_train = MultilabelAccuracy(num_labels=num_classes)
         self.acc_val = MultilabelAccuracy(num_labels=num_classes)
         self.acc_test = MultilabelAccuracy(num_labels=num_classes)
-        self.auc_val = MultilabelAUROC(num_labels=num_classes)
-        self.auc_test = MultilabelAUROC(num_labels=num_classes)
+        
+        self.auc_val = MultilabelAUROC(num_labels=num_classes, average=None)
+        self.auc_test = MultilabelAUROC(num_labels=num_classes, average=None)
 
         pw = torch.ones(num_classes, dtype=torch.float32)
         self.register_buffer("pos_weight", pw)
@@ -282,12 +283,19 @@ class AbstractClassifier(pl.LightningModule):
         losses = self.trainer.callback_metrics.get("val/loss", None)
         if losses is not None:
             self.log("val/loss", losses, on_step=False, on_epoch=True)
+        
         auc_val = self.auc_val.compute()
-        if auc_val.ndim == 0: 
+        
+        if auc_val.ndim == 0:  # Scalar (якщо average='macro' випадково)
             self.log("val/auc_macro", auc_val, on_step=False, on_epoch=True)
-        else:
+        else:  # Vector (per-class AUC)
+            # Log mean as macro AUC
+            self.log("val/auc_macro", auc_val.mean(), on_step=False, on_epoch=True)
+            
+            # Log per-class AUC
             for i, auc in enumerate(auc_val):
                 self.log(f"val/auc_class_{i}", auc, on_step=False, on_epoch=True)
+        
         self.auc_val.reset()
 
     def on_test_epoch_end(self) -> None:
@@ -298,6 +306,9 @@ class AbstractClassifier(pl.LightningModule):
         if auc_test.ndim == 0: 
             self.log(f"{mode}/auc_macro", auc_test, on_step=False, on_epoch=True)
         else:
+            # ✅ ЦЕЙ КОД ТЕПЕР ВИКОНАЄТЬСЯ!
+            macro_auc = auc_test.mean()
+            self.log(f"{mode}/auc_macro", macro_auc, on_step=False, on_epoch=True)
             for i, auc in enumerate(auc_test):
                 print(f"Logging test/auc_class_{i}: {auc}")
                 self.log(f"test/auc_class_{i}", auc, on_step=False, on_epoch=True)

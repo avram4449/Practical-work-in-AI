@@ -183,44 +183,41 @@ class ActiveLearningDataset(torchdata.Dataset):
             out.append(int(pool_idx))
         return out
 
-    def label(self, index: Union[list, int], value: Optional[Any] = None) -> None:
+    def label(self, index: Union[list, int, np.ndarray], value: Optional[Any] = None) -> None:
         """
-        Label data points.
-        The index should be relative to the pool, not the overall data.
+        Label data points using dataset indices (NOT pool indices).
 
         Args:
-            index (Union[list,int]): one or many indices to label.
-            value (Optional[Any]): The label value. If not provided, no modification
-                                    to the underlying dataset is done.
+            index (Union[list,int,np.ndarray]): Dataset indices to label
+            value (Optional[Any]): The label value (unused if can_label=False)
         """
-        if isinstance(index, int):
-            index = [index]
+        # Convert to list if needed
+        if isinstance(index, (int, np.integer)):
+            index = [int(index)]
+        elif isinstance(index, np.ndarray):
+            index = index.tolist()
+        
         if not isinstance(value, (list, tuple)):
             value = [value]
-        indexes = self._pool_to_oracle_index(index)
-        for index, val in zip_longest(indexes, value, fillvalue=None):
+        
+        max_idx = max(index) if index else -1
+        if max_idx >= len(self.labelled):
+            raise IndexError(
+                f"Dataset index {max_idx} out of range [0, {len(self.labelled)-1}]. "
+                f"Total dataset size: {len(self.labelled)}"
+            )
+        
+        for idx, val in zip_longest(index, value, fillvalue=None):
+            idx = int(idx)  # Ensure int
+            
             if self.can_label and val is not None:
-                self._dataset.label(index, val)
-                self.labelled[index] = 1
-            elif self.can_label and val is None:
-                warnings.warn(
-                    """The dataset is able to label data, but no label was provided.
-                                 The dataset will be unchanged from this action!
-                                 If this is a research setting, please set the
-                                  `ActiveLearningDataset.can_label` to `False`.
-                                  """,
-                    UserWarning,
-                )
-            elif not self.can_label:
-                self.labelled[index] = 1
-                if val is not None:
-                    warnings.warn(
-                        "We will consider the original label of this datasample : {}, {}.".format(
-                            self._dataset[index][0], self._dataset[index][1]
-                        ),
-                        UserWarning,
-                    )
-            self.init_state()
+                self._dataset.label(idx, val)
+            
+            # Mark as labeled
+            self.labelled[idx] = True
+        
+        # Update internal state
+        self.init_state()
 
     def label_randomly(self, n: int = 1) -> None:
         """
@@ -323,6 +320,16 @@ class ActiveLearningDataset(torchdata.Dataset):
         for x, y in self.pool:
             labels.append(y.numpy() if hasattr(y, "numpy") else np.array(y))
         return np.stack(labels)
+
+    def get_pool_indices(self, pool_indices: np.ndarray) -> np.ndarray:
+        """Map pool indices to dataset indices."""
+        unlabeled_indices = np.where(~self.labelled)[0]
+        if np.any(pool_indices >= len(unlabeled_indices)):
+            raise ValueError(
+                f"Pool indices out of range: max={pool_indices.max()}, "
+                f"pool size={len(unlabeled_indices)}"
+            )
+        return unlabeled_indices[pool_indices]
 
 
 class ActiveLearningPool(torchdata.Dataset):

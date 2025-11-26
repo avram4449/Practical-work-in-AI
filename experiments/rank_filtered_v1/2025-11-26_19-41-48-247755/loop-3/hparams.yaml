@@ -1,0 +1,117 @@
+trainer:
+  seed: 42
+  batch_size: 128
+  num_workers: 20
+  persistent_workers: true
+  max_epochs: 50
+  min_epochs: 10
+  fast_dev_run: false
+  data_root: C:/FILES/jku/Semester 6/Practical work/realistic-al-open-source/data
+  experiments_root: C:/FILES/jku/Semester 6/Practical work/realistic-al-open-source/experiments
+  experiment_name: rank_filtered_v1
+  experiment_id: 2025-11-26_20-23-33-344188
+  n_gpus: 1
+  check_val_every_n_epoch: 1
+  progress_bar_refresh_rate: 1
+  gradient_clip_val: 0
+  early_stop: true
+  precision: 32
+  deterministic: false
+  profiler: null
+  load_best_ckpt: true
+  save_last: false
+  timeout: 60
+  run_test: true
+  shuffle: true
+  early_stop_monitor: val/acc
+  early_stop_mode: max
+  early_stop_patience: 15
+  early_stop_min_delta: 1.0e-05
+query:
+  name: bald_rank
+  k_acq: 100
+  rank_agg: mean
+  rank_method: dense
+  rank_weight_mode: none
+data:
+  name: tox21_filtered
+  root: data/tox21
+  csv_path: C:/FILES/jku/Semester 6/Practical work/realistic-al-open-source/src/data/tox21_compoundData_wSmiles.csv
+  shape:
+  - 2048
+  num_classes: 5
+  mean: 0.0
+  std: 1.0
+  transform_train: null
+  transform_test: null
+  batch_size: 128
+  num_workers: 20
+  persistent_workers: true
+  multilabel: true
+  task_indices:
+  - 0
+  - 1
+  - 4
+  - 5
+  - 10
+  task_names:
+  - NR.AhR
+  - NR.AR
+  - NR.ER
+  - NR.ER.LBD
+  - SR.MMP
+optim:
+  optimizer:
+    name: adam
+    momentum: 0.9
+  lr_scheduler:
+    name: steplr
+scheduler:
+  _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+  monitor: val/acc
+  mode: max
+  factor: 0.5
+  patience: 5
+  min_lr: 1.0e-06
+  verbose: true
+model:
+  network:
+    _target_: src.models.networks.mlp.get_bayesian_mlp
+    input_dim: 2048
+    hidden_dims:
+    - 512
+    - 256
+    - 128
+    output_dim: 5
+    dropout: 0.5
+    activation: relu
+    batch_norm: true
+  optimizer:
+    _target_: torch.optim.Adam
+    lr: 0.001
+    weight_decay: 0.0001
+  scheduler:
+    _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+    mode: max
+    factor: 0.5
+    patience: 5
+    verbose: true
+  mc_samples: 300
+  dropout: 0.5
+  freeze_encoder: false
+active:
+  num_labelled: 950
+  acq_size: 150
+  num_iter: 10
+  balanced: true
+  diversity_rerank: false
+  diversity_oversample: 1
+  min_train: 10
+  random_split: false
+  val_size: 0
+  m: 100
+  mc_samples: 100
+  temperature: 1.0
+  multilabel_balanced_seed: true
+seed: 42
+debug_dump_mi: true

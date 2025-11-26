@@ -1,2 +1,24 @@
-dropout: 0.7  # Increase from current value (likely 0.3) to 0.7
-temperature: 2.0  # Add this line
+network:
+  _target_: src.models.networks.mlp.get_bayesian_mlp
+  input_dim: 2048
+  hidden_dims: [512, 256, 128]
+  output_dim: ${data.num_classes}
+  dropout: 0.5
+  activation: relu
+  batch_norm: true
+
+optimizer:
+  _target_: torch.optim.Adam
+  lr: 0.001
+  weight_decay: 0.0001
+
+scheduler:
+  _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+  mode: max
+  factor: 0.5
+  patience: 5
+  verbose: true
+
+mc_samples: 300
+dropout: 0.5
+freeze_encoder: false  

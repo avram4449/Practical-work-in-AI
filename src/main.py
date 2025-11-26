@@ -1,7 +1,11 @@
 import warnings
+import os
 
-# Suppress FutureWarning and UnderReviewWarning
+# ✅ SUPPRESS ALL WARNINGS FROM PL_BOLTS
+os.environ['PYTHONWARNINGS'] = 'ignore::FutureWarning'
 warnings.filterwarnings("ignore", category=FutureWarning)
+warnings.filterwarnings("ignore", category=UserWarning, module="pl_bolts")
+
 try:
     from pl_bolts.utils.warnings import UnderReviewWarning
     warnings.filterwarnings("ignore", category=UnderReviewWarning)
@@ -9,7 +13,6 @@ except ImportError:
     pass  
 
 import math
-import os
 import time
 from typing import Callable
 
@@ -81,7 +84,7 @@ def active_loop(
     for i in range(num_iter):
         logger.info("Start Active Loop {}".format(i))
         training_loop = ActiveTrainingLoop(
-            cfg, count=i, datamodule=datamodule, base_dir=os.getcwd()
+            cfg, count=i, datamodule=datamodule
         )
         logger.info("Start Training of Loop {}".format(i))
         training_loop.main()
@@ -100,43 +103,81 @@ def active_loop(
 
     store_path = "."
     metrics_df = []
-    for metric_path in metric_paths:
-        metric_df = pd.read_csv(os.path.join(metric_path, "metrics.csv"))
-        cols = [col for col in metric_df.columns if "test" in col]
-        metric_df = metric_df.loc[:, cols]
-        metric_dict = dict(metric_df.iloc[-1])
-        metrics_df.append(metric_dict)
+    
+    logger.info(f"Collecting test metrics from {len(metric_paths)} loops")
+    
+    for i, metric_path in enumerate(metric_paths):
+        metric_csv_path = os.path.join(metric_path, "metrics.csv")
+        
+        if not os.path.exists(metric_csv_path):
+            logger.warning(f"Metrics file not found: {metric_csv_path}")
+            continue
+        
+        # Read metrics for this loop
+        metric_df = pd.read_csv(metric_csv_path)
+        
+        # ✅ Filter only test columns
+        test_cols = [col for col in metric_df.columns if 'test/' in col]
+        
+        if not test_cols:
+            logger.warning(f"No test columns found in {metric_csv_path}")
+            logger.warning(f"Available columns: {metric_df.columns.tolist()}")
+            continue
+        
+        # ✅ Take LAST row (final epoch results)
+        last_row = metric_df[test_cols].iloc[-1].to_dict()
+        last_row['iteration'] = i
+        
+        # Also include num_labelled if available
+        if 'num_labelled' in metric_df.columns:
+            last_row['num_labelled'] = metric_df['num_labelled'].iloc[-1]
+        else:
+            # Calculate from cfg
+            last_row['num_labelled'] = cfg.active.num_labelled + (i * cfg.active.acq_size)
+        
+        metrics_df.append(last_row)
+        logger.info(f"Loop {i}: test/acc={last_row.get('test/acc', 'N/A'):.4f}, "
+                   f"test/auc_macro={last_row.get('test/auc_macro', 'N/A'):.4f}")
+    
+    if not metrics_df:
+        logger.error("No test metrics found in any loop!")
+        return
+    
     metrics_df = pd.DataFrame(metrics_df)
-    metrics_df['iteration'] = metrics_df.index  
-
-    n_classes = 12
-    auc_cols = [f"test/auc_class_{i}" for i in range(n_classes)]
-    if all(col in metrics_df.columns for col in auc_cols):
-        long_df = metrics_df.melt(id_vars=['iteration'], value_vars=auc_cols,
-                                  var_name='class', value_name='auc')
-        long_df['class'] = long_df['class'].str.extract(r'(\d+)$').astype(int)
+    
+    col_order = ['iteration', 'num_labelled'] + [col for col in metrics_df.columns 
+                                                   if col not in ['iteration', 'num_labelled']]
+    metrics_df = metrics_df[col_order]
+    
+    metrics_df.to_csv(os.path.join(store_path, "test_metrics.csv"), index=False)
+    logger.info(f"✅ Saved test_metrics.csv with {len(metrics_df)} iterations")
+    
+    n_classes = cfg.data.num_classes
+    auc_cols = [col for col in metrics_df.columns 
+                if 'test/auc_class' in col or 'test_auc_class' in col]
+    
+    if auc_cols:
+        logger.info(f"Found {len(auc_cols)} per-class AUC columns")
+        long_df = metrics_df[['iteration', 'num_labelled'] + auc_cols].copy()
+        
+        long_df = long_df.melt(
+            id_vars=['iteration', 'num_labelled'], 
+            value_vars=auc_cols,
+            var_name='class', 
+            value_name='auc'
+        )
+        
+        long_df['class'] = long_df['class'].str.extract(r'class[_]?(\d+)', expand=False).astype(int)
+        
+        long_df = long_df[['iteration', 'num_labelled', 'class', 'auc']]
+        
         long_df.to_csv(os.path.join(store_path, "test_metrics_long.csv"), index=False)
+        logger.info(f"✅ Saved test_metrics_long.csv with {len(long_df)} rows "
+                   f"({len(metrics_df)} iterations × {n_classes} classes)")
     else:
-        print("Per-class AUC columns not found in metrics. Only macro AUC will be available.")
+        logger.warning("⚠️ No per-class AUC columns found. Only macro AUC available.")
+        logger.warning(f"Available test columns: {[col for col in metrics_df.columns if 'test' in col]}")
 
-    metrics_df.to_csv(os.path.join(store_path, "test_metrics.csv"))
-
-    val_accs = np.array([active_store.accuracy_val for active_store in active_stores])
-    test_accs = np.array([active_store.accuracy_test for active_store in active_stores])
-    num_samples = np.array([active_store.n_labelled for active_store in active_stores])
-    add_labels = np.stack(
-        [active_store.labels for active_store in active_stores], axis=0
-    )
-    request_pool = np.array([active_store.requests for active_store in active_stores])
-
-    np.savez(
-        os.path.join(store_path, "stored.npz"),
-        val_acc=val_accs,
-        test_acc=test_accs,
-        num_samples=num_samples,
-        added_labels=add_labels,
-        request_pool=request_pool,
-    )
     logger.success("Active Loop was finalized")
 
 
