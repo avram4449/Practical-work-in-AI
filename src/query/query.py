@@ -17,8 +17,9 @@ from . import query_diversity, query_uncertainty
 
 def enable_dropout_only(model):
     """Set Dropout layers to train mode, BatchNorm layers to eval mode."""
+    from torch.nn.modules.dropout import _DropoutNd
     for m in model.modules():
-        if isinstance(m, torch.nn.Dropout):
+        if isinstance(m, _DropoutNd):
             m.train()
         elif isinstance(m, torch.nn.modules.batchnorm._BatchNorm):
             m.eval()
@@ -167,13 +168,25 @@ class QuerySampler:
                 oversample = getattr(self.cfg.active, "diversity_oversample", 5)
                 top_k = min(len(acq_scores), oversample * acq_size)
                 top_inds = acq_ind[:top_k]
+                # Extract features from model
                 feat_list = []
-                self.model.eval()  
+                self.model.eval()
                 with torch.no_grad():
                     for idx in top_inds:
-                        x,_ = pool_loader.dataset[idx]
+                        x, _ = pool_loader.dataset[idx]
                         x = x.to(self.device).unsqueeze(0)
-                        feats = self.model.model.get_features(x)  
+                        
+                        # Try to get features; fallback to model output if get_features unavailable
+                        try:
+                            feats = self.model.model.get_features(x)
+                        except AttributeError:
+                            # Fallback: use logits as features (averaged over MC samples if available)
+                            out = self.model(x, agg=False, k=1)
+                            if out.dim() == 3:  # [1,K,C]
+                                feats = out.mean(dim=1)  # [1,C]
+                            else:
+                                feats = out  # [1,C]
+                        
                         feat_list.append(feats.cpu())
                 feats = torch.cat(feat_list, dim=0)
                 feats = torch.nn.functional.normalize(feats, dim=1)

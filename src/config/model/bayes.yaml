@@ -1,0 +1,2 @@
+dropout: 0.7  # Increase from current value (likely 0.3) to 0.7
+temperature: 2.0  # Add this line
