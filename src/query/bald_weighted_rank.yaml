@@ -1,0 +1,11 @@
+name: bald_weighted_rank
+k_acq: 500
+rank_agg: mean
+rank_method: dense
+
+# Ваги для 12 завдань Tox21
+# null = однакові ваги (еквівалент bald_rank)
+task_weights: null
+
+# Приклад: пріоритизувати перші 6 завдань
+# task_weights: [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]

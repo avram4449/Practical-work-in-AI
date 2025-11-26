@@ -1,5 +1,7 @@
 defaults:
   - trainer: base
+  - query: bald_rank        # default multi-task acquisition (rank aggregation)
+  # other options: bald_pareto, random, batchbald, etc.
   - _self_
   - data: tox21
   - optim: adam
@@ -8,10 +10,17 @@ defaults:
   # - hydra/job_logging: colorlog
   # - hydra/hydra_logging: colorlog
   - active: standard
-  - query: random
+
+seed: 34567
+
+# Optional debug flag to dump per-sample per-task MI during acquisition.
+# Enable via Hydra override: +debug_dump_mi=true
+debug_dump_mi: false
 
 trainer:
+  seed: 34567  # Add explicit seed to trainer section
   batch_size: 128
+  shuffle: true
   num_workers: 20
   persistent_workers: True
   max_epochs: 50
@@ -24,7 +33,6 @@ trainer:
   early_stop_mode: max
   early_stop_patience: 15
   early_stop_min_delta: 0.00001
-  seed: 34567
 
 hydra:
   run:

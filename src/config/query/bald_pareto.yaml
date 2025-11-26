@@ -1,0 +1,3 @@
+name: bald_pareto
+k_acq: 40
+rank_weight_mode: none   # none | pos_weight | sqrt_pos_weight | inv_pos_weight

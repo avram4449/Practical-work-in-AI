@@ -1,0 +1,6 @@
+# New query config for rank-aggregation BALD acquisition
+name: bald_rank
+k_acq: 100                # MC samples used during acquisition
+rank_agg: mean           # mean | median - how to aggregate ranks across tasks
+rank_method: dense       # scipy.stats.rankdata method: 'dense','ordinal','average','min','max'
+rank_weight_mode: none   # none | pos_weight | sqrt_pos_weight | inv_pos_weight

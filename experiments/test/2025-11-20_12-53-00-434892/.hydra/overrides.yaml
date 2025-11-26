@@ -1,0 +1,10 @@
+- trainer.seed=42
+- active.num_iter=3
+- trainer.max_epochs=20
+- active.acq_size=100
+- active.num_labelled=50
+- query.name=bald_pareto
+- query.k_acq=300
+- model.dropout=0.7
+- debug_dump_mi=true
+- trainer.experiment_name=pareto_test_20241120
